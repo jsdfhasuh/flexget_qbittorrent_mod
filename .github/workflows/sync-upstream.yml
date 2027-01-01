@@ -1,0 +1,98 @@
+name: Sync upstream
+on:
+  schedule:
+    - cron: '17 1 * * *' # 09:17 Asia/Shanghai
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'jsdfhasuh/flexget_qbittorrent_mod' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      upstream: ${{ steps.merge.outputs.upstream }}
+      tree: ${{ steps.merge.outputs.tree }}
+      changed: ${{ steps.merge.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: merge
+        name: Check for conflicts and record the candidate tree
+        run: |
+          git fetch --no-tags https://github.com/madwind/flexget_qbittorrent_mod.git refs/heads/master
+          upstream=$(git rev-parse FETCH_HEAD)
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Already up to date."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git -c user.name=Sync -c user.email=sync@localhost merge --no-ff --no-commit "$upstream"
+            if ! git diff --cached --quiet -- .github/workflows; then
+              echo "::error::Review upstream workflow changes manually."
+              exit 1
+            fi
+          fi
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Recreate the exact candidate
+        env:
+          UPSTREAM: ${{ needs.prepare.outputs.upstream }}
+          TREE: ${{ needs.prepare.outputs.tree }}
+        run: |
+          git fetch --no-tags https://github.com/madwind/flexget_qbittorrent_mod.git "$UPSTREAM"
+          git -c user.name=Sync -c user.email=sync@localhost merge --no-ff --no-commit "$UPSTREAM"
+          test "$(git write-tree)" = "$TREE"
+      - name: Install dependencies and run offline tests
+        run: |
+          python -m pip install -q '.[dev,ocr]'
+          python -m compileall -q ptsites *.py
+          python -m pytest -q tests/unit
+          python -c 'from ptsites.executor import build_sign_in_schema; assert build_sign_in_schema()'
+
+  publish:
+    needs: [prepare, test]
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Publish only the tested merge, without force pushing
+        env:
+          UPSTREAM: ${{ needs.prepare.outputs.upstream }}
+          TREE: ${{ needs.prepare.outputs.tree }}
+        run: |
+          git fetch --no-tags origin master
+          test "$(git rev-parse origin/master)" = "$GITHUB_SHA"
+          git -c http.https://github.com/.extraheader= fetch --no-tags https://github.com/madwind/flexget_qbittorrent_mod.git "$UPSTREAM"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git merge --no-ff --no-commit "$UPSTREAM"
+          test "$(git write-tree)" = "$TREE"
+          git commit -m "Merge tested madwind/master at $UPSTREAM"
+          git push origin HEAD:refs/heads/master
