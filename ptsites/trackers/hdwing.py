@@ -41,12 +41,13 @@ class MainClass(Visit, ReseedPasskey):
     def details_selector(self) -> dict:
         selector = super().details_selector
         selector['detail_sources']['default']['elements'] = {
+            'bar': '.userinfo',
             'table': '#site_content table.normal_tab',
         }
         selector['details']['seeding'] = {
-            'regex': r'当前做种.*?[（(](\d+)个种子',
+            'regex': r'(?:当前做种[^\n]*?[（(]|客户端[^()（）]*?[（(]\s*)(\d+)',
         }
         selector['details']['leeching'] = {
-            'regex': r'当前下载.*?[（(](\d+)个种子',
+            'regex': r'(?:当前下载[^\n]*?[（(]|客户端[^()（）]*?[（(]\s*\d+\s+)(\d+)',
         }
         return selector

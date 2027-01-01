@@ -48,20 +48,20 @@ class AvistaZ(PrivateTorrent, ABC):
                     'regex': (r'([\d.]+ [ZEPTGMK]B).*?([\d.]+ [ZEPTGMK]B).*?([\d.]+)', 3)
                 },
                 'points': {
-                    'regex': r'Bonus:.([\d.]+)'
+                    'regex': r'Bonus:\s*([\d,.]+)'
                 },
                 'join_date': {
                     'regex': r'Joined.(.*? \d{4})',
                     'handle': handle_join_date
                 },
                 'seeding': {
-                    'regex': r'Seeding:.(\d+)'
+                    'regex': r'Seeding:\s*(\d+)'
                 },
                 'leeching': {
-                    'regex': r'Leeching:.(\d+)'
+                    'regex': r'Leeching:\s*(\d+)'
                 },
                 'hr': {
-                    'regex': r'Hit & Run:.(\d+)'
+                    'regex': r'Hit & Run:\s*(\d+)'
                 }
             }
         }
